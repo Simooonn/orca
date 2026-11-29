@@ -1,0 +1,148 @@
+name: Upstream Watch
+
+# Notify a Lark group when stablyai/orca main has commits the fork's release
+# branch does not have yet. Scheduled runs only happen on the default branch,
+# so this file must stay on main. Notified state lives on upstream-watch-state,
+# never on main, so recording it does not retrigger push:main workflows.
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Send even if this upstream commit was already notified'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.repository == 'Simooonn/orca'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UPSTREAM: stablyai/orca
+      FORK: ${{ github.repository }}
+      FORK_BRANCH: release
+      STATE_BRANCH: upstream-watch-state
+    steps:
+      - name: Compare fork branch with upstream main
+        id: cmp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$FORK/branches/$FORK_BRANCH" >/dev/null 2>&1; then
+            TARGET_BRANCH="$FORK_BRANCH"
+            echo "branch_missing=false" >> "$GITHUB_OUTPUT"
+          else
+            TARGET_BRANCH="main"
+            echo "branch_missing=true" >> "$GITHUB_OUTPUT"
+            echo "$FORK_BRANCH is not on origin; comparing main instead"
+          fi
+          echo "target_branch=$TARGET_BRANCH" >> "$GITHUB_OUTPUT"
+          gh api "repos/$FORK/compare/${TARGET_BRANCH}...stablyai:main" > compare.json
+          gh api "repos/$FORK/compare/main...stablyai:main" --jq .ahead_by > main-ahead.txt || echo unknown > main-ahead.txt
+          gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name > upstream-release.txt || echo unknown > upstream-release.txt
+          gh api "repos/$FORK/releases/latest" --jq .tag_name > fork-release.txt || echo none > fork-release.txt
+          echo "ahead=$(jq -r .ahead_by compare.json)" >> "$GITHUB_OUTPUT"
+          echo "head=$(jq -r '.commits[-1].sha // ""' compare.json)" >> "$GITHUB_OUTPUT"
+          echo "$TARGET_BRANCH is $(jq -r .ahead_by compare.json) commit(s) behind $UPSTREAM:main; main is $(tr -d '\n' < main-ahead.txt) behind"
+
+      - name: Check whether this upstream head was already notified
+        id: seen
+        if: steps.cmp.outputs.ahead != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.cmp.outputs.head }}
+        run: |
+          set -euo pipefail
+          notified="$(gh api "repos/$FORK/contents/notified-sha?ref=$STATE_BRANCH" --jq .content 2>/dev/null | base64 -d | tr -d '\n' || true)"
+          if [ -n "$HEAD_SHA" ] && [ "$notified" = "$HEAD_SHA" ]; then
+            echo "already_notified=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_notified=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Notify Lark
+        id: notify
+        if: steps.cmp.outputs.ahead != '0' && (steps.seen.outputs.already_notified != 'true' || inputs.force)
+        env:
+          LARK_WEBHOOK_URL: ${{ secrets.LARK_WEBHOOK_URL }}
+          LARK_WEBHOOK_SECRET: ${{ secrets.LARK_WEBHOOK_SECRET || secrets.LARK_SECRET }}
+          BRANCH_MISSING: ${{ steps.cmp.outputs.branch_missing }}
+          TARGET_BRANCH: ${{ steps.cmp.outputs.target_branch }}
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, hmac, json, os, sys, time, urllib.request
+
+          webhook = os.environ.get("LARK_WEBHOOK_URL", "")
+          if not webhook:
+              sys.exit("LARK_WEBHOOK_URL secret is not set")
+          upstream, fork = os.environ["UPSTREAM"], os.environ["FORK"]
+          target = os.environ["TARGET_BRANCH"]
+          cmp = json.load(open("compare.json"))
+          ahead, commits = cmp["ahead_by"], cmp["commits"]
+          main_ahead = open("main-ahead.txt").read().strip() or "unknown"
+
+          lines = []
+          if os.environ.get("BRANCH_MISSING") == "true":
+              lines.append("提示：release 分支尚未推送至 GitHub，本次暂以 main 分支对比")
+          lines.extend([
+              f"{target} 分支有 {ahead} 个上游提交还没合入；main 落后上游 {main_ahead} 个提交",
+              f"上游最新 Release：{open('upstream-release.txt').read().strip()}；你的最新 Release：{open('fork-release.txt').read().strip()}",
+              "最近的上游提交：",
+          ])
+          for c in reversed(commits[-10:]):
+              message = c["commit"]["message"].splitlines() or ["(empty)"]
+              lines.append(f"• {c['sha'][:7]} {message[0][:100]}")
+          if ahead > 10:
+              lines.append(f"…另有 {ahead - 10} 个更早的提交")
+          upstream_owner = upstream.split("/")[0]
+          compare_url = f"https://github.com/{fork}/compare/{target}...{upstream_owner}:main"
+
+          content = [[{"tag": "text", "text": line}] for line in lines]
+          content.append([{"tag": "a", "text": "在 GitHub 查看差异", "href": compare_url}])
+          payload = {"msg_type": "post", "content": {"post": {"zh_cn": {"title": "[Orca-Ace] 上游有未合入的提交", "content": content}}}}
+
+          secret = os.environ.get("LARK_WEBHOOK_SECRET", "")
+          if secret:
+              ts = str(int(time.time()))
+              sign = hmac.new(f"{ts}\n{secret}".encode(), b"", hashlib.sha256).digest()
+              payload.update(timestamp=ts, sign=base64.b64encode(sign).decode())
+
+          req = urllib.request.Request(webhook, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+          resp = json.load(urllib.request.urlopen(req, timeout=15))
+          if resp.get("code", resp.get("StatusCode", 0)) != 0:
+              sys.exit(f"Lark rejected the message: {resp}")
+          print("Lark notified")
+          PY
+
+      - name: Remember notified upstream head
+        if: steps.cmp.outputs.ahead != '0' && steps.notify.outcome == 'success' && steps.seen.outputs.already_notified != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.cmp.outputs.head }}
+        run: |
+          set -euo pipefail
+          work=/tmp/watch-state
+          rm -rf "$work"
+          git init "$work"
+          cd "$work"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch "https://x-access-token:${GH_TOKEN}@github.com/${FORK}.git" "$STATE_BRANCH"; then
+            git checkout -B "$STATE_BRANCH" FETCH_HEAD
+          else
+            git checkout --orphan "$STATE_BRANCH"
+          fi
+          printf '%s\n' "$HEAD_SHA" > notified-sha
+          git add notified-sha
+          git commit -m "chore(watch): record notified upstream ${HEAD_SHA:0:7}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${FORK}.git" "HEAD:refs/heads/${STATE_BRANCH}"
