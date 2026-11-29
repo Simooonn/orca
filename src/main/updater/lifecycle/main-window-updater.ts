@@ -22,6 +22,7 @@ import type {
   watchEmergencyUpdateFloor
 } from '../releases/updater-emergency-policy'
 import type { applyEmergencyUpdateFloor } from '../releases/updater-release-policy'
+import { isUpstreamUpdaterDisabled } from '../../../custom/main/runtime-identity'
 
 const UPDATER_SETUP_FALLBACK_MS = 15_000
 
@@ -176,6 +177,10 @@ export function setupHeadlessServeAutoUpdater(
   runtime: Pick<OrcaRuntimeService, 'getAgentStatusSnapshotFn'>,
   options: UpdaterSetupHooks
 ): void {
+  // [custom] Skip upstream auto-updater bootstrap in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return
+  }
   setImmediate(() => {
     void setupAutoUpdaterWithAppProxy(null, nativeSettings, {
       ...options,
@@ -198,6 +203,10 @@ export function scheduleMainWindowAutoUpdaterSetup(
   nativeSettings: NativeSettingsProjection,
   options?: UpdaterSetupHooks
 ): void {
+  // [custom] Skip upstream auto-updater bootstrap in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return
+  }
   // Cold Windows/Defender makes electron-updater require slow (#7225); defer past paint, with a timer for crash-looping renderers.
   let updaterSetupPromise: Promise<void> | null = null
   let updaterSetupFallback: ReturnType<typeof setTimeout> | null = null

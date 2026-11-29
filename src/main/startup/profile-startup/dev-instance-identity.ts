@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import type { AppIdentity } from '../../../shared/app-lifecycle/identity/app-identity'
+import { getPackagedRuntimeIdentity } from '../../../custom/main/runtime-identity'
 
 const BASE_APP_NAME = 'Orca'
 const BASE_APP_USER_MODEL_ID = 'com.stablyai.orca'
@@ -55,16 +56,18 @@ export function getDevInstanceIdentity(
   env: NodeJS.ProcessEnv = process.env
 ): DevInstanceIdentity {
   if (!isDev) {
+    // [custom] Preserve packaged fork identity instead of hardcoding Orca.
+    const packaged = getPackagedRuntimeIdentity()
     return {
-      name: BASE_APP_NAME,
-      appName: BASE_APP_NAME,
+      name: packaged.name,
+      appName: packaged.appName,
       isDev: false,
       devLabel: null,
       devBranch: null,
       devWorktreeName: null,
       devRepoRoot: null,
       dockBadgeLabel: null,
-      appUserModelId: BASE_APP_USER_MODEL_ID
+      appUserModelId: packaged.appUserModelId
     }
   }
 

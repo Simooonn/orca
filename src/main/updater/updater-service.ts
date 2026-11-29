@@ -15,6 +15,8 @@ import { UpdaterSetup, type UpdaterSetupOptions } from './lifecycle/updater-setu
 import type { UpdateInstallMode } from './lifecycle/updater-state'
 import { setDesktopReportUpdateStatus } from '../orca-profiles/cloud-auth/desktop-client-report'
 import { registerUpdaterService } from './updater-service-slot'
+import { isUpstreamUpdaterDisabled } from '../../custom/main/runtime-identity'
+import { notifyCustomForkUpdaterUnavailable } from '../../custom/main/updater-guard'
 
 const updater = new UpdaterSetup()
 setDesktopReportUpdateStatus(() => updater.getUpdateStatus())
@@ -24,7 +26,8 @@ registerUpdaterService({
   isNativeUpdateInstallUnderWay: () => updater.isNativeUpdateInstallUnderWay(),
   applyTeamPolicyBeforeQuit: () => updater.applyTeamPolicyBeforeQuit(),
   applyAutomaticUpdatesSetting: (enabled) => {
-    if (enabled === true) {
+    // [custom] Skip automatic update downloads in custom forks.
+    if (enabled === true && !isUpstreamUpdaterDisabled()) {
       updater.applyAutomaticUpdatesSetting()
     }
   }
@@ -62,24 +65,44 @@ export function installRemoteServerUpdate(runtimeId: string): RemoteServerUpdate
 }
 
 export function checkForUpdates(): void {
+  // [custom] Disable upstream release checks in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return
+  }
   updater.checkForUpdates()
 }
 
 export function checkForUpdatesFromMenu(options?: UpdateCheckOptions): void {
+  // [custom] Report not-available immediately for manual checks in custom forks.
+  if (notifyCustomForkUpdaterUnavailable()) {
+    return
+  }
   updater.checkForUpdatesFromMenu(options)
 }
 
 export function applyAutomaticUpdatesSetting(enabled: boolean | undefined): void {
+  // [custom] Skip automatic update downloads in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return
+  }
   if (enabled === true) {
     updater.applyAutomaticUpdatesSetting()
   }
 }
 
 export function downloadUpdate(): void {
+  // [custom] Disable upstream update downloads in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return
+  }
   updater.downloadUpdate()
 }
 
 export function quitAndInstall(): void {
+  // [custom] Disable upstream quit-and-install in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return
+  }
   updater.quitAndInstall('manual')
 }
 
@@ -111,6 +134,10 @@ export async function listAvailableReleaseBuilds(
   channel: ReleaseChannel,
   options?: ReleaseBuildListOptions
 ): Promise<ReleaseBuild[]> {
+  // [custom] Skip querying upstream GitHub releases in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return []
+  }
   return updater.listAvailableReleaseBuilds(channel, options)
 }
 
@@ -126,5 +153,9 @@ export function setupAutoUpdater(
   mainWindow: BrowserWindow | null,
   opts?: UpdaterSetupOptions
 ): void {
+  // [custom] Skip upstream auto-updater setup in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return
+  }
   updater.setupAutoUpdater(mainWindow, opts)
 }
