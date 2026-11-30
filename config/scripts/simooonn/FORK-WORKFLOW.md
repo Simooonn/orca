@@ -29,7 +29,32 @@
 git remote add upstream https://github.com/stablyai/orca.git  # 已存在则跳过
 ```
 
-每周同步（收到 Lark 通知后执行）：
+每周同步（收到 Lark 通知后执行）。一键命令，默认分支 `release`：
+
+```bash
+node config/scripts/simooonn/sync-upstream.mjs --dry-run   # 只打印将执行的命令和两边各落后多少，不改任何东西
+node config/scripts/simooonn/sync-upstream.mjs             # fetch、合并 main、合并 release、push、再禁用新增的上游 workflow
+node config/scripts/simooonn/sync-upstream.mjs --no-push   # 只在本地合并，不 push
+```
+
+脚本顺序是 `fetch` → `checkout main` → `pull --ff-only origin main`（吃掉你在网页上点过的 Sync Fork）→ `merge --no-edit upstream/main` → `push origin main` → `checkout release` → `merge --no-edit main` → `push origin release` → `disable-upstream-workflows.mjs`。`--no-disable` 跳过最后一步，`--branch=<name>` 换定制分支。
+
+全部同步完成时打印「已是最新」并仍跑一次禁用（幂等）。判定是完整的五项检查：main 不落后 upstream/main、main 不落后 origin/main（网页 Sync Fork 的场景）、release 不落后 main、且（未加 `--no-push` 时）main 和 release 都没有未推送的本地提交——所以只在网页上点过 Sync Fork、或有本地提交没 push、或 main 有更新没合进 release 时，都不会被误判为「已是最新」。
+
+合并冲突时脚本**不会** `merge --abort`，冲突标记原样留在工作区，退出码 2，并列出冲突文件。交给 AI 或自己解决后，按它打印的收尾命令做完：
+
+```bash
+git add .
+git commit --no-edit
+git push origin release          # 冲突发生在 main 上时，改为先提交 main，再重新跑一遍 sync-upstream.mjs
+node config/scripts/simooonn/disable-upstream-workflows.mjs
+```
+
+main 上的冲突收尾不同：提交后重新运行 `sync-upstream.mjs`，让它继续后半段。锁文件（`pnpm-lock.yaml` 或 `mobile/pnpm-lock.yaml`）有变化时，脚本会提醒下次打包前跑 `pnpm install --frozen-lockfile` 和 `pnpm -C mobile install --frozen-lockfile`。
+
+另一种失败形态：合并因「未跟踪文件将被覆盖」等**非冲突**原因失败时，工作区没有冲突标记，脚本打印「合并失败但未产生冲突标记」并以退出码 1 退出。按上方 git 输出处理（移走或删除同名的未跟踪文件）后重新运行脚本即可。
+
+下面是同一套流程的手动命令，留作原理参考；日常用上面的脚本：
 
 ```bash
 git fetch upstream
