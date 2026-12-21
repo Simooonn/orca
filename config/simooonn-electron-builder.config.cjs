@@ -15,19 +15,51 @@ if (process.env.ORCA_ACE_INCLUDE_ZIP === '1') {
 }
 
 const CLI_ELECTRON_LINE = 'ELECTRON="$CONTENTS/MacOS/Orca"'
+const CLI_AOT_CANDIDATES_LINE =
+  'AOT_CANDIDATES+=("$HOME/Library/Application Support/Orca" "$HOME/Library/Application Support/orca")'
+
+function buildDefaultUserDataBlock(productFilename) {
+  return [
+    `ELECTRON="$CONTENTS/MacOS/${productFilename}"`,
+    'if [ -z "${ORCA_USER_DATA_PATH:-}" ] && [ -n "${HOME:-}" ]; then',
+    '\t_orca_ace_has_user_data_flag=0',
+    '\tif [ "$#" -gt 0 ]; then',
+    '\t\tfor _orca_ace_arg in "$@"; do',
+    '\t\t\tcase "$_orca_ace_arg" in',
+    '\t\t\t\t--) break ;;',
+    '\t\t\t\t--user-data-dir|--user-data-dir=*) _orca_ace_has_user_data_flag=1; break ;;',
+    '\t\t\tesac',
+    '\t\tdone',
+    '\tfi',
+    '\tif [ "$_orca_ace_has_user_data_flag" -eq 0 ]; then',
+    `\t\texport ORCA_USER_DATA_PATH="$HOME/Library/Application Support/${productFilename}"`,
+    '\tfi',
+    '\tunset _orca_ace_has_user_data_flag _orca_ace_arg',
+    'fi',
+    'export ORCA_DISABLE_BUN_AOT_RUNTIME=1'
+  ].join('\n')
+}
 
 function repointCliLauncher(cliPath, productFilename) {
   const content = readFileSync(cliPath, 'utf8')
-  const patched = content.replace(
-    CLI_ELECTRON_LINE,
-    `ELECTRON="$CONTENTS/MacOS/${productFilename}"`
-  )
-  if (patched === content) {
-    if (productFilename !== 'Orca') {
-      throw new Error(
-        `[orca-ace] CLI launcher patch failed: "${CLI_ELECTRON_LINE}" not found in ${cliPath}`
-      )
+  const replacements = [
+    [CLI_ELECTRON_LINE, buildDefaultUserDataBlock(productFilename)],
+    [
+      CLI_AOT_CANDIDATES_LINE,
+      `AOT_CANDIDATES+=("$HOME/Library/Application Support/${productFilename}")`
+    ]
+  ]
+  let patched = content
+  for (const [target, replacement] of replacements) {
+    if (!patched.includes(target)) {
+      if (productFilename !== 'Orca') {
+        throw new Error(`[orca-ace] CLI launcher patch failed: "${target}" not found in ${cliPath}`)
+      }
+      continue
     }
+    patched = patched.replace(target, replacement)
+  }
+  if (patched === content) {
     return
   }
   const mode = statSync(cliPath).mode & 0o777
@@ -57,6 +89,8 @@ module.exports = {
   },
   mac: {
     ...base.mac,
+    // Keep both zip and dmg mac artifacts aligned with build-mac.mjs output names.
+    artifactName: 'orca-ace-macos-${arch}.${ext}',
     target: macTargetNames.map((name) => ({ target: name, arch: [arch] }))
   },
   dmg: {

@@ -132,10 +132,22 @@ const env = {
   ORCA_BUILD_COMMIT: shortSha,
   ORCA_ACE_ARCH: options.arch
 }
-// Never let a polluted shell flip the wrapper build into an upstream release channel.
-delete env.ORCA_MAC_RELEASE
-delete env.ORCA_MAC_HOURLY
-delete env.ORCA_MAC_ADHOC
+// Never let a polluted shell flip the wrapper build into an upstream release channel or Bun AOT bundle.
+for (const key of [
+  'ORCA_MAC_RELEASE',
+  'ORCA_MAC_HOURLY',
+  'ORCA_MAC_ADHOC',
+  'ORCA_WIN_RELEASE',
+  'ORCA_WIN_HOURLY',
+  'ORCA_WIN_ADHOC',
+  'ORCA_LINUX_RELEASE',
+  'ORCA_LINUX_HOURLY',
+  'ORCA_LINUX_ADHOC',
+  'ORCA_BUNDLED_BUN_AOT_RUNTIME',
+  'ORCA_REQUIRE_BUNDLED_BUN_AOT_RUNTIME'
+]) {
+  delete env[key]
+}
 if (options.includeZip) {
   env.ORCA_ACE_INCLUDE_ZIP = '1'
 } else {

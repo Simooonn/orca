@@ -1,4 +1,4 @@
-import { sendToTrustedUIRenderer } from '../../main/ipc/ui'
+import { sendToMainWindow } from '../../main/window/app-window-routing'
 import type { UpdateStatus } from '../../shared/updater/update-status-types'
 import { isUpstreamUpdaterDisabled } from './runtime-identity'
 
@@ -7,10 +7,6 @@ export function notifyCustomForkUpdaterUnavailable(): boolean {
     return false
   }
   const status: UpdateStatus = { state: 'not-available', userInitiated: true }
-  try {
-    sendToTrustedUIRenderer('updater:status', status)
-  } catch {
-    // Ignore window teardown races when publishing updater status.
-  }
+  sendToMainWindow('updater:status', status)
   return true
 }

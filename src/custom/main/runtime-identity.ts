@@ -1,6 +1,11 @@
-import { app } from 'electron'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+
+type ElectronApp = {
+  isPackaged?: boolean
+  getAppPath?: () => string
+  getName?: () => string
+}
 
 export type CustomForkMetadata = {
   id?: string
@@ -76,16 +81,49 @@ function readPackagedForkMetadata(appPath: string): CustomForkMetadata | null {
   }
 }
 
+function isElectronApp(value: unknown): value is ElectronApp {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (!('isPackaged' in value) || typeof value.isPackaged === 'boolean') &&
+    (!('getAppPath' in value) || typeof value.getAppPath === 'function') &&
+    (!('getName' in value) || typeof value.getName === 'function')
+  )
+}
+
+function getElectronApp(): ElectronApp | null {
+  if (!process.versions.electron) {
+    return null
+  }
+  try {
+    const electronModule: unknown = requireFromHere('electron')
+    if (
+      typeof electronModule === 'object' &&
+      electronModule !== null &&
+      'app' in electronModule &&
+      isElectronApp(electronModule.app)
+    ) {
+      return electronModule.app
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 export function getPackagedRuntimeIdentity(): PackagedRuntimeIdentity {
   if (cachedIdentity) {
     return cachedIdentity
   }
   try {
+    const app = getElectronApp()
     if (!app || typeof app.isPackaged !== 'boolean' || !app.isPackaged) {
       return DEFAULT_PACKAGED_IDENTITY
     }
-    const forkMetadata = readPackagedForkMetadata(app.getAppPath())
-    const initialName = readNonEmptyString(app.getName())
+    const forkMetadata =
+      typeof app.getAppPath === 'function' ? readPackagedForkMetadata(app.getAppPath()) : null
+    const initialName =
+      typeof app.getName === 'function' ? readNonEmptyString(app.getName()) : undefined
     const isCustomFork =
       forkMetadata !== null ||
       (initialName !== undefined && initialName.toLowerCase() !== DEFAULT_APP_NAME.toLowerCase())

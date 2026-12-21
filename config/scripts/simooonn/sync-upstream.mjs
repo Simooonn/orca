@@ -73,7 +73,9 @@ function plan(options) {
   const pushBranch = options.noPush ? [] : [`push origin ${options.branch}`]
   const disable = options.noDisable ? [] : [`${process.execPath} ${disableScript}`]
   return [
-    'fetch upstream --prune',
+    "config remote.upstream.fetch '+refs/heads/main:refs/remotes/upstream/main'",
+    'config remote.upstream.tagOpt --no-tags',
+    'fetch upstream main --no-tags --prune',
     'fetch origin --prune',
     `behind main: ${behind('main')}`,
     `behind ${options.branch}: ${behind(options.branch)}`,
@@ -173,7 +175,9 @@ if (options.dryRun) {
 }
 
 assertSafeToWrite()
-run(['fetch', 'upstream', '--prune'])
+run(['config', 'remote.upstream.fetch', '+refs/heads/main:refs/remotes/upstream/main'])
+run(['config', 'remote.upstream.tagOpt', '--no-tags'])
+run(['fetch', 'upstream', 'main', '--no-tags', '--prune'])
 run(['fetch', 'origin', '--prune'])
 if (!refExists('refs/remotes/upstream/main')) {
   console.error('[orca-ace] upstream/main missing after fetch. Check the remote URL.')
@@ -184,20 +188,23 @@ const branchBehind = countBehind(options.branch)
 const mainBehindOrigin = countBetween('main', 'origin/main')
 const branchBehindMain = countBetween(options.branch, 'main')
 const originBranchRef = `refs/remotes/origin/${options.branch}`
+const hasOriginBranch = refExists(originBranchRef)
+const branchBehindOrigin = hasOriginBranch
+  ? countBetween(options.branch, `origin/${options.branch}`)
+  : '0'
 const mainUnpushed = countBetween('origin/main', 'main')
-const branchUnpushed = refExists(originBranchRef)
-  ? countBetween(originBranchRef, options.branch)
-  : null
+const branchUnpushed = hasOriginBranch ? countBetween(originBranchRef, options.branch) : null
 console.log(
   `[orca-ace] upstream/main leads main by ${mainBehind}, ${options.branch} by ${branchBehind}.`
 )
 console.log(
-  `[orca-ace] origin/main leads main by ${mainBehindOrigin}, main leads ${options.branch} by ${branchBehindMain}; unpushed: main ${mainUnpushed}, ${options.branch} ${branchUnpushed ?? 'no remote ref'}.`
+  `[orca-ace] origin/main leads main by ${mainBehindOrigin}, origin/${options.branch} leads ${options.branch} by ${hasOriginBranch ? branchBehindOrigin : 'no remote ref'}, main leads ${options.branch} by ${branchBehindMain}; unpushed: main ${mainUnpushed}, ${options.branch} ${branchUnpushed ?? 'no remote ref'}.`
 )
 const upToDate =
   mainBehind === '0' &&
   branchBehind === '0' &&
   mainBehindOrigin === '0' &&
+  branchBehindOrigin === '0' &&
   branchBehindMain === '0' &&
   (options.noPush || (mainUnpushed === '0' && branchUnpushed === '0'))
 if (upToDate) {

@@ -37,9 +37,9 @@ node config/scripts/simooonn/sync-upstream.mjs             # fetch、合并 main
 node config/scripts/simooonn/sync-upstream.mjs --no-push   # 只在本地合并，不 push
 ```
 
-脚本顺序是 `fetch` → `checkout main` → `pull --ff-only origin main`（吃掉你在网页上点过的 Sync Fork）→ `merge --no-edit upstream/main` → `push origin main` → `checkout release` → `merge --no-edit main` → `push origin release` → `disable-upstream-workflows.mjs`。`--no-disable` 跳过最后一步，`--branch=<name>` 换定制分支。
+脚本顺序是 `fetch` → `checkout main` → `pull --ff-only origin main`（吃掉你在网页上点过的 Sync Fork）→ `merge --no-edit upstream/main` → `push origin main` → `checkout release` → `pull --ff-only origin release` → `merge --no-edit main` → `push origin release` → `disable-upstream-workflows.mjs`。`--no-disable` 跳过最后一步，`--branch=<name>` 换定制分支。
 
-全部同步完成时打印「已是最新」并仍跑一次禁用（幂等）。判定是完整的五项检查：main 不落后 upstream/main、main 不落后 origin/main（网页 Sync Fork 的场景）、release 不落后 main、且（未加 `--no-push` 时）main 和 release 都没有未推送的本地提交——所以只在网页上点过 Sync Fork、或有本地提交没 push、或 main 有更新没合进 release 时，都不会被误判为「已是最新」。
+全部同步完成时打印「已是最新」并仍跑一次禁用（幂等）。判定是完整的六项检查：main 不落后 upstream/main、main 不落后 origin/main（网页 Sync Fork 的场景）、release 不落后 main、release 不落后 origin/release、且（未加 `--no-push` 时）main 和 release 都没有未推送的本地提交——所以只在网页上点过 Sync Fork、或有本地提交没 push、或 main 有更新没合进 release 时，都不会被误判为「已是最新」。
 
 合并冲突时脚本**不会** `merge --abort`，冲突标记原样留在工作区，退出码 2，并列出冲突文件。交给 AI 或自己解决后，按它打印的收尾命令做完：
 
@@ -57,12 +57,16 @@ main 上的冲突收尾不同：提交后重新运行 `sync-upstream.mjs`，让�
 下面是同一套流程的手动命令，留作原理参考；日常用上面的脚本：
 
 ```bash
-git fetch upstream
+git config --replace-all remote.upstream.fetch '+refs/heads/main:refs/remotes/upstream/main'
+git fetch --no-tags upstream
+git fetch --no-tags origin main release
 git switch main
+git pull --ff-only origin main
 git merge upstream/main        # 不要加 --ff-only：main 上有上游没有的监控 workflow 提交，ff 必然失败；保留 merge commit 让历史可追溯
 git push origin main
 
 git switch release
+git pull --ff-only origin release
 git merge main                 # 同样不用 --ff-only；冲突在这里一次性解决
 git push origin release
 ```
@@ -170,7 +174,7 @@ xattr -cr "/Applications/Orca-Ace.app"
 
 ### 4.3 与官方版隔离
 
-- appId、userData 目录、CLI 名称、URL 协议全部独立（`com.simooonn.orca` vs 官方 `com.stablyai.orca`），**与官方 Orca 可共存，互不影响配置与数据**；
+- appId、默认 userData 目录与 URL 协议独立（`com.simooonn.orca` vs 官方 `com.stablyai.orca`），**与官方 Orca 可共存**；包内 CLI 启动器仍名为 `Contents/Resources/bin/orca`，但可执行目标、默认 userData 与 Bun AOT 禁用均已独立隔离。建议外部使用 `orca-ace` alias/symlink，避免覆盖 `/usr/local/bin/orca`；
 - 自动更新源指向本仓库 Release（或关闭），**不会被官方更新覆盖**；
 - ad-hoc 签名无 Apple 证书要求；缺点是被 Gatekeeper 标记，故需上面的 `xattr -cr`。
 

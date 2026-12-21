@@ -1,10 +1,13 @@
 import type { BrowserWindow } from 'electron'
 import type {
+  InstallReadiness,
   LinuxPackageInstallInstructions,
+  QuitAndInstallAdmission,
   UpdateCheckOptions,
   UpdateStatus
 } from '../../shared/updater/update-status-types'
 import type {
+  RemoteServerUpdateInstallOptions,
   RemoteServerUpdateInstallResult,
   RemoteServerUpdaterSnapshot,
   RemoteServerUpdateSupport
@@ -24,13 +27,8 @@ registerUpdaterService({
   getUpdateStatus: () => updater.getUpdateStatus(),
   isQuittingForUpdate: () => updater.isQuittingForUpdate(),
   isNativeUpdateInstallUnderWay: () => updater.isNativeUpdateInstallUnderWay(),
-  applyTeamPolicyBeforeQuit: () => updater.applyTeamPolicyBeforeQuit(),
-  applyAutomaticUpdatesSetting: (enabled) => {
-    // [custom] Skip automatic update downloads in custom forks.
-    if (enabled === true && !isUpstreamUpdaterDisabled()) {
-      updater.applyAutomaticUpdatesSetting()
-    }
-  }
+  applyTeamPolicyBeforeQuit: () => applyTeamPolicyBeforeQuit(),
+  applyAutomaticUpdatesSetting: () => applyAutomaticUpdatesSetting()
 })
 
 export function resolveUpdateInstallMode(isServeMode: boolean): UpdateInstallMode {
@@ -60,8 +58,11 @@ export function downloadRemoteServerUpdate(runtimeId: string): RemoteServerUpdat
   return updater.downloadRemoteServerUpdate(runtimeId)
 }
 
-export function installRemoteServerUpdate(runtimeId: string): RemoteServerUpdateInstallResult {
-  return updater.installRemoteServerUpdate(runtimeId)
+export function installRemoteServerUpdate(
+  runtimeId: string,
+  options?: RemoteServerUpdateInstallOptions
+): RemoteServerUpdateInstallResult {
+  return updater.installRemoteServerUpdate(runtimeId, options)
 }
 
 export function checkForUpdates(): void {
@@ -80,14 +81,12 @@ export function checkForUpdatesFromMenu(options?: UpdateCheckOptions): void {
   updater.checkForUpdatesFromMenu(options)
 }
 
-export function applyAutomaticUpdatesSetting(enabled: boolean | undefined): void {
+export function applyAutomaticUpdatesSetting(): void {
   // [custom] Skip automatic update downloads in custom forks.
   if (isUpstreamUpdaterDisabled()) {
     return
   }
-  if (enabled === true) {
-    updater.applyAutomaticUpdatesSetting()
-  }
+  updater.applyAutomaticUpdatesSetting()
 }
 
 export function downloadUpdate(): void {
@@ -98,15 +97,27 @@ export function downloadUpdate(): void {
   updater.downloadUpdate()
 }
 
-export function quitAndInstall(): void {
+export function quitAndInstall(): QuitAndInstallAdmission {
   // [custom] Disable upstream quit-and-install in custom forks.
   if (isUpstreamUpdaterDisabled()) {
-    return
+    return { accepted: false, reason: 'unsupported-install' }
   }
-  updater.quitAndInstall('manual')
+  return updater.quitAndInstall('manual')
+}
+
+export function getInstallReadiness(expectedVersion?: string): InstallReadiness {
+  // [custom] Disable upstream update install readiness in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return { ok: false, reason: 'unsupported-install' }
+  }
+  return updater.getInstallReadiness(expectedVersion)
 }
 
 export function snoozeRequiredUpdate(): Promise<void> {
+  // [custom] Skip required-update snooze persistence in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return Promise.resolve()
+  }
   return updater.snoozeRequiredUpdate()
 }
 
@@ -119,6 +130,10 @@ export function isNativeUpdateInstallUnderWay(): boolean {
 }
 
 export function applyTeamPolicyBeforeQuit(): void {
+  // [custom] Skip upstream team-policy quit hooks in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return
+  }
   updater.applyTeamPolicyBeforeQuit()
 }
 
