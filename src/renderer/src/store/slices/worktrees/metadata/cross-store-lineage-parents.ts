@@ -1,8 +1,10 @@
 import {
   buildCrossStoreLineageView,
+  isVisibleLineageStore,
   OWN_LINEAGE_STORE_KEY,
   type CrossStoreLineageView
 } from '../../../../../../shared/worktree/lineage/cross-store-lineage-resolution'
+import { lastVerifiedRuntimeStatus } from '../../../../../../shared/remote-runtime/host-status/runtime-host-status'
 import type { FolderWorkspace } from '../../../../../../shared/folder-workspaces/folder-workspace-types'
 import type { Worktree } from '../../../../../../shared/worktree/types'
 import {
@@ -52,7 +54,11 @@ export function selectLineageStoreInstallationId(
   statuses: RuntimeStatuses,
   storeKey: string
 ): string | undefined {
-  return buildView(state, statuses).get(storeKey)?.installationId
+  const entry = statuses.get(storeKey)
+  if (entry && isVisibleLineageStore(storeKey, entry, state.removedRuntimeEnvironmentIds)) {
+    return lastVerifiedRuntimeStatus(entry)?.hostDescriptor?.installationId
+  }
+  return storeKey === OWN_LINEAGE_STORE_KEY ? state.ownLineageInstallationId : undefined
 }
 
 type WorktreesByRepoMap = Record<string, Worktree[]>
@@ -151,7 +157,7 @@ function resolveSidebarParents(
   }
   const rows = buildRowsByHostIdentity(worktreeMap, folders)
   const workspaceLineage = state.workspaceLineageByChildKey ?? {}
-  const parents = resolveSidebarLineageParentIdentities(
+  const rawParents = resolveSidebarLineageParentIdentities(
     state.worktreeLineageById,
     rows,
     view,
@@ -159,6 +165,8 @@ function resolveSidebarParents(
       ? (row) => pickFolderLineageRecord(workspaceLineage[workspaceKeyOfRow(row)], row)
       : undefined
   )
+  const parents =
+    cached && sameLineageParentIdentities(cached.parents, rawParents) ? cached.parents : rawParents
   cached = {
     worktreeMap,
     worktreeLineageById: state.worktreeLineageById,
@@ -169,6 +177,24 @@ function resolveSidebarParents(
     parents
   }
   return parents
+}
+
+function sameLineageParentIdentities(
+  left: SidebarLineageParentIdentities,
+  right: SidebarLineageParentIdentities
+): boolean {
+  if (left === right) {
+    return true
+  }
+  if (left.size !== right.size) {
+    return false
+  }
+  for (const [key, value] of left) {
+    if (right.get(key) !== value) {
+      return false
+    }
+  }
+  return true
 }
 
 type FolderChildrenInputs = CrossStoreLineageInputs & Pick<AppState, 'folderWorkspaces'>
