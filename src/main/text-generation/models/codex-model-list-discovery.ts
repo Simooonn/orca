@@ -7,6 +7,7 @@ import { createCodexAppServerRecordDispatcher } from '../../codex/app-server/cod
 import { isProviderRecord } from '../../provider-process/provider-json-record'
 import { listCodexModelPages } from '../../codex/structured/catalog/codex-structured-model-catalog'
 import type { AgentModelProbeSpec } from '../../../shared/agent-session/options/model-catalog/agent-model-probe-spec'
+import { CODEX_APP_SERVER_CLIENT_INFO } from '../../../custom/main/codex-client-identity'
 import { discoveredModelsResult } from './commit-message-model-discovery-policy'
 import type {
   DiscoverCommitMessageModelsResult,
@@ -84,7 +85,7 @@ export function startCodexModelListDiscovery(stdin: Writable): CodexModelListDis
 
   const models = (async (): Promise<CommitMessageModel[] | null> => {
     await request('initialize', {
-      clientInfo: { name: 'orca_desktop', title: 'Orca', version: '0.0.0' }
+      clientInfo: CODEX_APP_SERVER_CLIENT_INFO
     })
     write({ method: 'initialized' })
     const listing = await listCodexModelPages((params) => request('model/list', params))

@@ -1,3 +1,4 @@
+import { CODEX_APP_SERVER_CLIENT_INFO } from '../../../custom/main/codex-client-identity'
 import type { CodexAppServerConnection } from './codex-app-server-connection-types'
 
 /** The caller owns the bound; null leaves cancellation to its startup signal. */
@@ -8,7 +9,7 @@ export async function initializeCodexAppServerConnection(
   const result = await connection.request(
     'initialize',
     {
-      clientInfo: { name: 'orca_desktop', title: 'Orca', version: '0.0.0' },
+      clientInfo: CODEX_APP_SERVER_CLIENT_INFO,
       capabilities: {
         experimentalApi: true,
         requestAttestation: false,

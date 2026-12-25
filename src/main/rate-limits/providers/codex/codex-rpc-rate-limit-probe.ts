@@ -17,6 +17,7 @@ import {
 } from './codex-rpc-failure-kind'
 import type { CodexRateLimitFetchOptions } from './codex-rate-limit-fetch-options'
 import { abortedCodexRateLimitResult } from './codex-rate-limit-fetch-result'
+import { CODEX_RATE_LIMIT_CLIENT_INFO } from '../../../../custom/main/codex-client-identity'
 import { mapRpcConsumeOutcome } from './codex-reset-credit-client'
 
 const MAX_DIAGNOSTIC_OUTPUT_LENGTH = 100_000
@@ -210,7 +211,7 @@ function runCodexAppServerRequest(
     child.on('close', onClose)
 
     try {
-      initId = sendRpc('initialize', { clientInfo: { name: 'orca', version: '1.0.0' } })
+      initId = sendRpc('initialize', { clientInfo: CODEX_RATE_LIMIT_CLIENT_INFO })
     } catch (error) {
       onStdinError(error instanceof Error ? error : new Error(String(error)))
     }
