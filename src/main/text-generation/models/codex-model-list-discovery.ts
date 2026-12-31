@@ -1,18 +1,18 @@
 import { StringDecoder } from 'node:string_decoder'
 import type { Writable } from 'node:stream'
-import type { AgentSessionModelOption } from '../../../shared/agent-session/options/model-catalog/agent-session-model-option'
-import type { CommitMessageModel } from '../../../shared/source-control/ai/generation/commit-message-agent-spec'
-import { createIncrementalNdjsonFramer } from '../../../shared/json-stream/main-process-ndjson-framer'
+import type { AgentSessionModelOption } from '#shared/agent-session/options/model-catalog/agent-session-model-option'
+import type { CommitMessageModel } from '#shared/source-control/ai/generation/commit-message-agent-spec'
+import { createIncrementalNdjsonFramer } from '#shared/json-stream/main-process-ndjson-framer'
 import { createCodexAppServerRecordDispatcher } from '../../codex/app-server/codex-app-server-record-dispatch'
-import { isProviderRecord } from '../../provider-process/provider-json-record'
 import { listCodexModelPages } from '../../codex/structured/catalog/codex-structured-model-catalog'
-import type { AgentModelProbeSpec } from '../../../shared/agent-session/options/model-catalog/agent-model-probe-spec'
+import type { AgentModelProbeSpec } from '#shared/agent-session/options/model-catalog/agent-model-probe-spec'
 import { CODEX_APP_SERVER_CLIENT_INFO } from '../../../custom/main/codex-client-identity'
 import { discoveredModelsResult } from './commit-message-model-discovery-policy'
 import type {
   DiscoverCommitMessageModelsResult,
   SpawnedSourceControlAgentProcess
 } from '../source-control-text-generation-types'
+import { isPlainRecord } from '#shared/validation/plain-record'
 
 const APP_SERVER_EXIT_GRACE_MS = 1_500
 
@@ -58,7 +58,7 @@ export function startCodexModelListDiscovery(stdin: Writable): CodexModelListDis
   const decoder = new StringDecoder('utf8')
   const framer = createIncrementalNdjsonFramer(
     (record) => {
-      if (isProviderRecord(record)) {
+      if (isPlainRecord(record)) {
         dispatcher.dispatch(record)
       }
     },

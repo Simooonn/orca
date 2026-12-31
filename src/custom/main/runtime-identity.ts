@@ -1,26 +1,24 @@
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { getAppEnvironment, hasAppEnvironment } from '#shared/app-lifecycle/app-environment'
+import { isPlainRecord } from '#shared/validation/plain-record'
 
-type ElectronApp = {
-  isPackaged?: boolean
-  getAppPath?: () => string
-  getName?: () => string
-}
-
-export type CustomForkMetadata = {
+type CustomForkMetadata = {
   id?: string
   appName?: string
   appUserModelId?: string
   updaterMode?: 'disabled' | 'upstream'
 }
 
-export type PackagedRuntimeIdentity = {
+type PackagedRuntimeIdentity = {
   name: string
   appName: string
   appUserModelId: string
   isCustomFork: boolean
   updaterMode: 'disabled' | 'upstream'
 }
+
+type PackageManifest = Record<string, unknown>
 
 const DEFAULT_APP_NAME = 'Orca'
 const DEFAULT_APP_USER_MODEL_ID = 'com.stablyai.orca'
@@ -50,7 +48,7 @@ function readUpdaterMode(value: unknown): 'disabled' | 'upstream' | undefined {
 }
 
 function parseCustomForkMetadata(value: unknown): CustomForkMetadata | null {
-  if (typeof value !== 'object' || value === null) {
+  if (!isPlainRecord(value)) {
     return null
   }
   const metadata: CustomForkMetadata = {}
@@ -69,82 +67,81 @@ function parseCustomForkMetadata(value: unknown): CustomForkMetadata | null {
   return metadata
 }
 
-function readPackagedForkMetadata(appPath: string): CustomForkMetadata | null {
+function readPackagedManifest(packagePath: string): PackageManifest | null {
   try {
-    const manifest: unknown = requireFromHere(path.join(appPath, 'package.json'))
-    if (typeof manifest !== 'object' || manifest === null || !('orcaFork' in manifest)) {
-      return null
-    }
-    return parseCustomForkMetadata(manifest.orcaFork)
+    const manifest: unknown = requireFromHere(packagePath)
+    return isPlainRecord(manifest) ? manifest : null
   } catch {
     return null
   }
 }
 
-function isElectronApp(value: unknown): value is ElectronApp {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (!('isPackaged' in value) || typeof value.isPackaged === 'boolean') &&
-    (!('getAppPath' in value) || typeof value.getAppPath === 'function') &&
-    (!('getName' in value) || typeof value.getName === 'function')
-  )
+function readPackagedForkIdentity(packagePaths: readonly string[]): PackagedRuntimeIdentity {
+  const manifest = packagePaths.map(readPackagedManifest).find((candidate) => candidate !== null)
+  const metadata = parseCustomForkMetadata(manifest?.orcaFork)
+  const initialName =
+    readNonEmptyString(manifest?.productName) ?? readNonEmptyString(manifest?.name)
+  const isCustomFork =
+    metadata !== null ||
+    (initialName !== undefined && initialName.toLowerCase() !== DEFAULT_APP_NAME.toLowerCase())
+  if (!isCustomFork) {
+    return DEFAULT_PACKAGED_IDENTITY
+  }
+  const appName = metadata?.appName ?? initialName ?? DEFAULT_APP_NAME
+  return {
+    name: appName,
+    appName,
+    appUserModelId: metadata?.appUserModelId ?? DEFAULT_FORK_APP_USER_MODEL_ID,
+    isCustomFork: true,
+    updaterMode: metadata?.updaterMode ?? 'disabled'
+  }
 }
 
-function getElectronApp(): ElectronApp | null {
-  if (!process.versions.electron) {
+function readPackagedResourcesPath(): string | undefined {
+  const processValue: unknown = process
+  if (!isPlainRecord(processValue) || !isPlainRecord(processValue.versions)) {
+    return undefined
+  }
+  const electronVersion = processValue.versions.electron
+  const resourcesPath = processValue.resourcesPath
+  const isDefaultApp = processValue.defaultApp === true
+  const hasElectronVersion = typeof electronVersion === 'string' && electronVersion.length > 0
+  if (!hasElectronVersion || isDefaultApp || typeof resourcesPath !== 'string') {
+    return undefined
+  }
+  return resourcesPath
+}
+
+function readPreflightIdentity(): PackagedRuntimeIdentity | null {
+  const resourcesPath = readPackagedResourcesPath()
+  if (!resourcesPath) {
     return null
   }
-  try {
-    const electronModule: unknown = requireFromHere('electron')
-    if (
-      typeof electronModule === 'object' &&
-      electronModule !== null &&
-      'app' in electronModule &&
-      isElectronApp(electronModule.app)
-    ) {
-      return electronModule.app
-    }
-    return null
-  } catch {
-    return null
-  }
+  return readPackagedForkIdentity([
+    path.join(resourcesPath, 'app.asar', 'package.json'),
+    path.join(resourcesPath, 'app', 'package.json')
+  ])
 }
 
 export function getPackagedRuntimeIdentity(): PackagedRuntimeIdentity {
   if (cachedIdentity) {
     return cachedIdentity
   }
-  try {
-    const app = getElectronApp()
-    if (!app || typeof app.isPackaged !== 'boolean' || !app.isPackaged) {
-      return DEFAULT_PACKAGED_IDENTITY
-    }
-    const forkMetadata =
-      typeof app.getAppPath === 'function' ? readPackagedForkMetadata(app.getAppPath()) : null
-    const initialName =
-      typeof app.getName === 'function' ? readNonEmptyString(app.getName()) : undefined
-    const isCustomFork =
-      forkMetadata !== null ||
-      (initialName !== undefined && initialName.toLowerCase() !== DEFAULT_APP_NAME.toLowerCase())
-    if (!isCustomFork) {
+  if (hasAppEnvironment()) {
+    const environment = getAppEnvironment()
+    if (!environment.isPackaged()) {
       cachedIdentity = DEFAULT_PACKAGED_IDENTITY
       return cachedIdentity
     }
-    const appName = forkMetadata?.appName ?? initialName ?? DEFAULT_APP_NAME
-    const appUserModelId = forkMetadata?.appUserModelId ?? DEFAULT_FORK_APP_USER_MODEL_ID
-    const updaterMode = forkMetadata?.updaterMode ?? 'disabled'
-    cachedIdentity = {
-      name: appName,
-      appName,
-      appUserModelId,
-      isCustomFork: true,
-      updaterMode
-    }
+    cachedIdentity = readPackagedForkIdentity([path.join(environment.getAppPath(), 'package.json')])
     return cachedIdentity
-  } catch {
+  }
+  const preflightIdentity = readPreflightIdentity()
+  if (!preflightIdentity) {
     return DEFAULT_PACKAGED_IDENTITY
   }
+  cachedIdentity = preflightIdentity
+  return cachedIdentity
 }
 
 export function isUpstreamUpdaterDisabled(): boolean {

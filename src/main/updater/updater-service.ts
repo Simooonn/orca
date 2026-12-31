@@ -28,8 +28,17 @@ registerUpdaterService({
   isQuittingForUpdate: () => updater.isQuittingForUpdate(),
   isNativeUpdateInstallUnderWay: () => updater.isNativeUpdateInstallUnderWay(),
   applyTeamPolicyBeforeQuit: () => applyTeamPolicyBeforeQuit(),
+  recordInstallOnQuit: () => recordInstallOnQuit(),
   applyAutomaticUpdatesSetting: () => applyAutomaticUpdatesSetting()
 })
+
+function recordInstallOnQuit(): Promise<void> {
+  // [custom] Skip recording quit-install markers in custom forks.
+  if (isUpstreamUpdaterDisabled()) {
+    return Promise.resolve()
+  }
+  return updater.recordInstallOnQuit()
+}
 
 export function resolveUpdateInstallMode(isServeMode: boolean): UpdateInstallMode {
   return updater.resolveUpdateInstallMode(isServeMode)
@@ -97,12 +106,12 @@ export function downloadUpdate(): void {
   updater.downloadUpdate()
 }
 
-export function quitAndInstall(): QuitAndInstallAdmission {
+export function quitAndInstall(options?: { afterDownload?: boolean }): QuitAndInstallAdmission {
   // [custom] Disable upstream quit-and-install in custom forks.
   if (isUpstreamUpdaterDisabled()) {
     return { accepted: false, reason: 'unsupported-install' }
   }
-  return updater.quitAndInstall('manual')
+  return updater.quitAndInstall(options?.afterDownload ? 'after-download' : 'manual')
 }
 
 export function getInstallReadiness(expectedVersion?: string): InstallReadiness {
