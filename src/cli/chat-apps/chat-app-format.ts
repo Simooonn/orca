@@ -1,10 +1,10 @@
 // Shared output formatting for per-app chat CLI commands (`orca slack`, `orca lark`, ...).
-import type { CoreChatVerb } from '../../shared/connectors/chat-app-registry'
-import { inlineUntrusted, untrustedContent } from '../../shared/quoted-text-fence'
-import { formatFileSize } from '../../shared/text/format-bytes'
+import type { CoreChatVerb } from '#shared/connectors/chat-app-registry'
+import { inlineUntrusted, untrustedContent } from '#shared/quoted-text-fence'
+import { formatFileSize } from '#shared/text/format-bytes'
 
 export type RefView = { ref: string; label: string }
-export type MessageFile = { id: string; name: string; type?: string; size?: number }
+type MessageFile = { id: string; name: string; type?: string; size?: number }
 
 export type ActionResult = {
   target?: RefView
@@ -20,7 +20,7 @@ export type ActionResult = {
     url?: string
     files?: MessageFile[]
   })[]
-  download?: MessageFile & { data?: string; url?: string; ticket?: string }
+  download?: MessageFile & { data?: string; url?: string; ticket?: string; filePath?: string }
   upload?: { url: string }
   before?: string
   matches?: (RefView & { text?: string })[]
